@@ -19,6 +19,8 @@ from .chunker import (
     clean_content_for_embedding,
     compute_chunk_id,
     compute_content_hash,
+    document_title,
+    with_title,
 )
 from .compact import compact_chunks
 from .embeddings import EmbeddingProvider, get_provider
@@ -60,7 +62,13 @@ class MemSearch:
     exclude:
         Additional gitignore-style patterns applied relative to each index
         root after discovered ignore-file rules.
+    title_context:
+        Embed every chunk with its file's title (the first level-1 heading)
+        in front, so a query that names the document finds its chunks.  The
+        stored content is unchanged.
     """
+
+    _title_context = False
 
     def __init__(
         self,
@@ -80,6 +88,7 @@ class MemSearch:
         ignore_files: list[str] | None = None,
         exclude: list[str] | None = None,
         chunk_mode: str = "section",
+        title_context: bool = False,
         reranker_model: str = "",
     ) -> None:
         if chunk_mode not in CHUNK_MODES:
@@ -90,6 +99,7 @@ class MemSearch:
         self._ignore_files = list(ignore_files or [])
         self._exclude = list(exclude or [])
         self._chunk_mode = chunk_mode
+        self._title_context = title_context
         self._embedder: EmbeddingProvider = get_provider(
             embedding_provider,
             model=embedding_model,
@@ -191,7 +201,8 @@ class MemSearch:
             overlap_lines=self._overlap_lines,
             mode=self._chunk_mode,
         )
-        model = self._embedder.model_name
+        title = document_title(text) if self._title_context else ""
+        model = self._id_model(title)
 
         # Compute composite chunk IDs (matching OpenClaw format)
         chunk_ids = {compute_chunk_id(c.source, c.start_line, c.end_line, c.content_hash, model) for c in chunks}
@@ -245,11 +256,11 @@ class MemSearch:
                     rekeyed,
                     source,
                 )
-            embedded = await self._embed_and_store(to_embed) if to_embed else 0
+            embedded = await self._embed_and_store(to_embed, title) if to_embed else 0
             self._add_index_stats(embedded, rekeyed)
             return embedded + rekeyed
 
-        embedded = await self._embed_and_store(chunks)
+        embedded = await self._embed_and_store(chunks, title)
         self._add_index_stats(embedded, 0)
         return embedded
 
@@ -272,21 +283,31 @@ class MemSearch:
                 donors[content_hash] = row
         return donors
 
+    def _id_model(self, title: str) -> str:
+        """The model part of a chunk's id.
+
+        A title in front is part of what the vector stands for, so it is part
+        of the id: switching ``title_context`` or renaming a file's title
+        re-embeds the chunks it covers.
+        """
+        model = self._embedder.model_name
+        return f"{model}+title:{compute_content_hash(title)}" if title else model
+
     def _add_index_stats(self, embedded: int, rekeyed: int) -> None:
         self.last_index_stats["embedded"] += embedded
         self.last_index_stats["rekeyed"] += rekeyed
 
-    async def _embed_and_store(self, chunks: list[Chunk]) -> int:
+    async def _embed_and_store(self, chunks: list[Chunk], title: str = "") -> int:
         if not chunks:
             return 0
 
-        model = self._embedder.model_name
+        model = self._id_model(title)
         total = 0
         for batch in _chunk_batches(chunks, self._embedder.batch_size):
             # Clean content for embedding: strip HTML comments and metadata noise
             # so the embedding vector captures semantics, not UUIDs/paths.
             # The original content is preserved in the Milvus record below.
-            contents = [clean_content_for_embedding(c.content) for c in batch]
+            contents = [clean_content_for_embedding(with_title(c.content, title)) for c in batch]
             embeddings = await self._embedder.embed(contents)
             total += self._store.upsert(_records_for_chunks(batch, embeddings, model))
 

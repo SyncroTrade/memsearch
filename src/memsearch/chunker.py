@@ -62,6 +62,24 @@ def clean_content_for_embedding(text: str) -> str:
     return cleaned.strip()
 
 
+def document_title(text: str) -> str:
+    """The text of the first level-1 heading outside a fence, or ``""``."""
+    in_fence = False
+    for line in text.splitlines():
+        if line.lstrip().startswith("```"):
+            in_fence = not in_fence
+        elif not in_fence and (m := _HEADING_RE.match(line)) and len(m.group(1)) == 1:
+            return m.group(2).strip()
+    return ""
+
+
+def with_title(content: str, title: str) -> str:
+    """*content* with *title* on its own line in front, unless it opens with that heading already."""
+    if not title or content.lstrip().startswith(f"# {title}"):
+        return content
+    return f"{title}\n\n{content}"
+
+
 def _has_meaningful_content(text: str) -> bool:
     """Return True if *text* has enough substance to be worth indexing.
 

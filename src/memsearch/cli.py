@@ -252,6 +252,12 @@ def cli() -> None:
     "indexed in block mode.",
 )
 @click.option(
+    "--title-context",
+    is_flag=True,
+    help="Embed every chunk with its file's title (the first level-1 heading) in front; the stored text is unchanged. "
+    "Only index takes it: pass it on every index of the same collection.",
+)
+@click.option(
     "--description",
     default=None,
     help="Best-effort collection metadata written on creation; some backends may not return it.",
@@ -272,6 +278,7 @@ def index(
     force: bool,
     max_chunk_size: int | None,
     chunk_mode: str | None,
+    title_context: bool,
     description: str | None,
 ) -> None:
     """Index markdown files from PATHS."""
@@ -309,6 +316,7 @@ def index(
                 extra_exclude=exclude_patterns,
             ),
             chunk_mode=chunk_mode or "section",
+            title_context=title_context,
             description=description or "",
         )
         report = _run(ms.index_with_report(force=force))
