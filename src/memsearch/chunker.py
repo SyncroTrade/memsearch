@@ -63,13 +63,13 @@ def clean_content_for_embedding(text: str) -> str:
 
 
 def document_title(text: str) -> str:
-    """The text of the first level-1 heading outside a fence, or ``""``."""
+    """The text of the first level-1 heading outside a fence, clamped as a chunk's heading is, or ``""``."""
     in_fence = False
     for line in text.splitlines():
         if line.lstrip().startswith("```"):
             in_fence = not in_fence
         elif not in_fence and (m := _HEADING_RE.match(line)) and len(m.group(1)) == 1:
-            return m.group(2).strip()
+            return _clamp_heading(m.group(2).strip())
     return ""
 
 

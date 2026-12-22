@@ -52,6 +52,13 @@ def test_document_title_is_the_first_level_1_heading(text: str, title: str) -> N
     assert document_title(text) == title
 
 
+def test_a_very_long_title_is_clamped_and_still_not_repeated() -> None:
+    long = "x" * 5000
+    title = document_title(f"# {long}\n\ntext\n")
+    assert len(title.encode()) <= 512
+    assert with_title(f"# {long}\nbody", title) == f"# {long}\nbody"
+
+
 def test_with_title_never_repeats_an_opening_heading() -> None:
     assert with_title(BODY, "Swing structure") == f"Swing structure\n\n{BODY}"
     assert with_title(f"# Swing structure\n{BODY}", "Swing structure") == f"# Swing structure\n{BODY}"
